@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bauplan">
+<title>Bauzeitenplan</title>
+<style>
+  :root{
+    --bg:#f1f5f9; --surface:#ffffff; --surface-2:#f8fafc; --line:#e2e8f0;
+    --text:#0f172a; --muted:#64748b; --muted-2:#94a3b8;
+    --primary:#2563eb; --primary-d:#1d4ed8;
+    --weekend:rgba(15,23,42,.045); --grid:rgba(15,23,42,.06); --today:#ef4444;
+    --s-offen:#94a3b8; --s-laeuft:#2563eb; --s-fertig:#16a34a; --s-blockiert:#dc2626;
+    --shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.08);
+    --radius:14px;
+    --name-w:138px; --row-h:48px; --head-h:50px;
+    --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0b1220; --surface:#121a2b; --surface-2:#0f1626; --line:#243149;
+      --text:#e7ecf5; --muted:#94a3b8; --muted-2:#64748b;
+      --weekend:rgba(255,255,255,.04); --grid:rgba(255,255,255,.07); --today:#f87171;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.5);
+    }
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg);color:var(--text);
+    display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+    font-size:15px;-webkit-text-size-adjust:100%;
+  }
+  /* ---------- Top bar ---------- */
+  header.app{
+    background:var(--surface);border-bottom:1px solid var(--line);
+    padding:calc(var(--safe-t) + 10px) 14px 10px;flex:0 0 auto;
+  }
+  .app-top{display:flex;align-items:center;gap:10px}
+  .app-title{font-weight:700;font-size:17px;flex:1;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .app-title small{display:block;font-weight:500;font-size:12px;color:var(--muted)}
+  .iconbtn{appearance:none;border:1px solid var(--line);background:var(--surface-2);
+    color:var(--text);width:38px;height:38px;border-radius:11px;font-size:18px;
+    display:grid;place-items:center;flex:0 0 auto;cursor:pointer}
+  .iconbtn:active{transform:scale(.94)}
+  /* overall progress */
+  .overall{margin-top:10px;display:flex;align-items:center;gap:10px}
+  .obar{flex:1;height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+  .obar>i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),#22c55e);border-radius:99px}
+  .opct{font-size:12px;font-weight:700;color:var(--muted);min-width:74px;text-align:right}
+  /* ---------- Controls row ---------- */
+  .controls{display:flex;gap:8px;align-items:center;margin-top:10px}
+  .seg{display:flex;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+  .seg button{appearance:none;border:0;background:transparent;color:var(--muted);
+    font-size:12.5px;font-weight:600;padding:6px 10px;border-radius:8px;cursor:pointer}
+  .seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(15,23,42,.12)}
+  .spacer{flex:1}
+  .ghostbtn{appearance:none;border:1px solid var(--line);background:var(--surface-2);
+    color:var(--text);font-size:12.5px;font-weight:600;padding:7px 11px;border-radius:10px;cursor:pointer}
+  /* ---------- Main ---------- */
+  main{flex:1 1 auto;min-height:0;position:relative;overflow:hidden}
+  .view{position:absolute;inset:0;display:none}
+  .view.on{display:block}
+  /* ---------- Gantt ---------- */
+  #ganttScroll{position:absolute;inset:0;overflow:auto;background:var(--surface);
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .gantt-inner{position:relative;width:max-content;min-width:100%}
+  .grow{display:flex;height:var(--row-h)}
+  .grow:nth-child(odd) .tl{background-image:var(--zebra)}
+  .ghead{position:sticky;top:0;z-index:5;height:var(--head-h)}
+  .namecol{position:sticky;left:0;z-index:4;width:var(--name-w);flex:0 0 var(--name-w);
+    background:var(--surface);border-right:1px solid var(--line);
+    border-bottom:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;
+    padding:5px 9px;gap:2px;overflow:hidden}
+  .ghead .namecol{z-index:6;justify-content:flex-end;padding-bottom:6px}
+  .corner-t{font-size:11px;color:var(--muted-2);font-weight:700}
+  .nm{font-size:12.5px;font-weight:600;line-height:1.15;display:flex;align-items:center;gap:5px;
+    overflow:hidden}
+  .nm .dot{width:8px;height:8px;border-radius:99px;flex:0 0 auto}
+  .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nsub{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:13px}
+  .tl{position:relative;flex:0 0 auto;border-bottom:1px solid var(--line)}
+  /* header axis */
+  .axis{position:relative;flex:0 0 auto}
+  .ax-month{position:absolute;top:0;height:24px;display:flex;align-items:center;
+    padding-left:8px;font-size:11.5px;font-weight:700;color:var(--text);
+    border-left:1px solid var(--line);white-space:nowrap;overflow:hidden}
+  .ax-tick{position:absolute;top:24px;height:26px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;font-size:10px;color:var(--muted);
+    border-left:1px solid var(--grid);line-height:1.05}
+  .ax-tick.we{background:var(--weekend)}
+  .ax-tick b{font-size:11px;font-weight:700;color:var(--text)}
+  .ax-tick em{font-style:normal;font-size:8.5px;color:var(--muted-2)}
+  /* bars */
+  .bar{position:absolute;top:8px;height:calc(var(--row-h) - 16px);border-radius:8px;
+    overflow:hidden;display:flex;align-items:center;cursor:pointer;
+    border-left:3px solid var(--bc);background:var(--bg-bar);box-shadow:0 1px 2px rgba(15,23,42,.12)}
+  .bar .fill{position:absolute;left:0;top:0;bottom:0;background:var(--fill);opacity:.9}
+  .bar .blabel{position:relative;z-index:1;font-size:11px;font-weight:600;color:var(--text);
+    padding:0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 1px rgba(255,255,255,.25)}
+  .bar .bpct{position:relative;z-index:1;margin-left:auto;font-size:10px;font-weight:700;
+    color:var(--muted);padding:0 7px;white-space:nowrap}
+  .bar.blocked{outline:2px dashed var(--s-blockiert);outline-offset:-2px}
+  .bar.done{filter:saturate(1.05)}
+  .ms{position:absolute;top:50%;width:18px;height:18px;transform:translate(-50%,-50%) rotate(45deg);
+    background:var(--bc);border:2px solid var(--surface);box-shadow:0 1px 3px rgba(15,23,42,.3);cursor:pointer;border-radius:3px}
+  .ms-label{position:absolute;top:50%;transform:translateY(-50%);font-size:11px;font-weight:700;
+    white-space:nowrap;color:var(--text);padding-left:6px}
+  /* today line */
+  #todayLine{position:absolute;top:var(--head-h);width:2px;background:var(--today);z-index:3;pointer-events:none}
+  #todayLine::before{content:"HEUTE";position:absolute;top:-2px;left:3px;font-size:8.5px;font-weight:800;
+    color:#fff;background:var(--today);padding:1px 4px;border-radius:0 4px 4px 0;letter-spacing:.4px}
+  #depSvg{position:absolute;top:var(--head-h);left:var(--name-w);z-index:2;pointer-events:none;overflow:visible}
+  .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:14px;color:var(--muted);padding:30px;text-align:center}
+  .empty b{color:var(--text);font-size:16px}
+  /* ---------- List ---------- */
+  #listScroll{position:absolute;inset:0;overflow:auto;padding:12px 12px calc(96px + var(--safe-b));
+    -webkit-overflow-scrolling:touch}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    padding:12px 13px;margin-bottom:10px;box-shadow:var(--shadow);cursor:pointer;
+    border-left:4px solid var(--bc)}
+  .card:active{transform:scale(.995)}
+  .card-top{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+  .card-top .cname{font-weight:700;font-size:15px;flex:1;line-height:1.2}
+  .gew{font-size:10.5px;font-weight:700;color:#fff;background:var(--bc);padding:2px 7px;border-radius:99px;white-space:nowrap}
+  .badge{font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:99px;white-space:nowrap}
+  .card-meta{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-bottom:8px;flex-wrap:wrap}
+  .card-meta b{color:var(--text);font-weight:600}
+  .pbar{height:7px;border-radius:99px;background:var(--line);overflow:hidden}
+  .pbar>i{display:block;height:100%;background:var(--fill);border-radius:99px}
+  .card .deps{font-size:11px;color:var(--muted);margin-top:7px}
+  .group-h{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;
+    letter-spacing:.5px;margin:6px 2px 8px}
+  /* ---------- Bottom nav / FAB ---------- */
+  nav.bottom{position:absolute;left:0;right:0;bottom:0;z-index:20;
+    background:var(--surface);border-top:1px solid var(--line);
+    padding:6px 14px calc(6px + var(--safe-b));display:flex;align-items:center;gap:10px}
+  nav.bottom .navseg{display:flex;flex:1;background:var(--surface-2);border-radius:12px;padding:3px;gap:3px}
+  nav.bottom .navseg button{flex:1;appearance:none;border:0;background:transparent;color:var(--muted);
+    font-weight:700;font-size:13px;padding:9px;border-radius:9px;cursor:pointer;display:flex;
+    align-items:center;justify-content:center;gap:6px}
+  nav.bottom .navseg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(15,23,42,.16)}
+  .fab{appearance:none;border:0;background:var(--primary);color:#fff;width:52px;height:52px;
+    border-radius:16px;font-size:28px;font-weight:300;line-height:1;display:grid;place-items:center;
+    box-shadow:0 6px 18px rgba(37,99,235,.45);cursor:pointer;flex:0 0 auto}
+  .fab:active{transform:scale(.92)}
+  /* ---------- Sheets / modal ---------- */
+  .overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:50;display:none;
+    align-items:flex-end;justify-content:center;backdrop-filter:blur(2px)}
+  .overlay.on{display:flex}
+  .sheet{background:var(--surface);width:100%;max-width:560px;border-radius:22px 22px 0 0;
+    max-height:92dvh;display:flex;flex-direction:column;box-shadow:var(--shadow);
+    animation:slideup .22s ease}
+  @keyframes slideup{from{transform:translateY(30px);opacity:.4}to{transform:none;opacity:1}}
+  .sheet-grip{width:40px;height:4px;border-radius:99px;background:var(--line);margin:9px auto 2px}
+  .sheet-head{display:flex;align-items:center;gap:10px;padding:6px 16px 12px;border-bottom:1px solid var(--line)}
+  .sheet-head h2{font-size:17px;margin:0;flex:1}
+  .sheet-body{padding:14px 16px calc(20px + var(--safe-b));overflow:auto;-webkit-overflow-scrolling:touch}
+  .field{margin-bottom:14px}
+  .field>label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.3px}
+  input[type=text],input[type=date],input[type=number],textarea,select{
+    width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);
+    border-radius:11px;background:var(--surface-2);color:var(--text)}
+  textarea{resize:vertical;min-height:60px}
+  .row2{display:flex;gap:10px}
+  .row2>.field{flex:1}
+  .chips{display:flex;flex-wrap:wrap;gap:7px}
+  .chip{appearance:none;border:1px solid var(--line);background:var(--surface-2);color:var(--text);
+    font-size:13px;font-weight:600;padding:8px 12px;border-radius:99px;cursor:pointer;display:flex;align-items:center;gap:6px}
+  .chip .cd{width:9px;height:9px;border-radius:99px}
+  .chip.on{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--text)}
+  .statuschips .chip.on{border-color:currentColor}
+  .rangerow{display:flex;align-items:center;gap:12px}
+  input[type=range]{flex:1;accent-color:var(--primary)}
+  .pv{font-weight:800;min-width:48px;text-align:right}
+  .depbox{max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:11px;padding:4px;background:var(--surface-2)}
+  .depitem{display:flex;align-items:center;gap:9px;padding:9px 8px;border-radius:8px;cursor:pointer;font-size:13.5px}
+  .depitem:active{background:var(--line)}
+  .depitem input{width:18px;height:18px;flex:0 0 auto}
+  .depitem .dd{width:8px;height:8px;border-radius:99px;flex:0 0 auto}
+  .switch{display:flex;align-items:center;justify-content:space-between;background:var(--surface-2);
+    border:1px solid var(--line);border-radius:11px;padding:11px 12px}
+  .switch label{font-weight:600;font-size:14px}
+  .toggle{position:relative;width:48px;height:28px;background:var(--line);border-radius:99px;cursor:pointer;transition:.18s;flex:0 0 auto;border:0}
+  .toggle::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:99px;background:#fff;transition:.18s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+  .toggle.on{background:var(--primary)}
+  .toggle.on::after{transform:translateX(20px)}
+  .btnrow{display:flex;gap:10px;margin-top:6px}
+  .btn{flex:1;appearance:none;border:0;border-radius:12px;font:inherit;font-weight:700;font-size:15px;padding:13px;cursor:pointer}
+  .btn.primary{background:var(--primary);color:#fff}
+  .btn.primary:active{background:var(--primary-d)}
+  .btn.ghost{background:var(--surface-2);color:var(--text);border:1px solid var(--line)}
+  .btn.danger{background:transparent;color:var(--s-blockiert);border:1px solid var(--s-blockiert)}
+  /* menu list */
+  .menu-item{display:flex;align-items:center;gap:13px;padding:15px 6px;border-bottom:1px solid var(--line);font-size:15px;font-weight:600;cursor:pointer}
+  .menu-item:last-child{border-bottom:0}
+  .menu-item .mi{font-size:20px;width:26px;text-align:center}
+  .menu-item.danger{color:var(--s-blockiert)}
+  .menu-item small{display:block;font-weight:500;font-size:12px;color:var(--muted)}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:8px 14px 0}
+  .legend span{display:flex;align-items:center;gap:5px}
+  .legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+  .hint{font-size:12px;color:var(--muted);margin-top:4px}
+</style>
+</head>
+<body>
+  <header class="app">
+    <div class="app-top">
+      <div class="app-title" id="projTitle">Bauzeitenplan
+        <small id="projSub">—</small>
+      </div>
+      <button class="iconbtn" id="btnToday" title="Zu heute">⊙</button>
+      <button class="iconbtn" id="btnMenu" title="Menü">⋯</button>
+    </div>
+    <div class="overall">
+      <div class="obar"><i id="overallBar" style="width:0%"></i></div>
+      <div class="opct" id="overallPct">0 % fertig</div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="zoomSeg">
+        <button data-zoom="tag">Tag</button>
+        <button data-zoom="woche" class="on">Woche</button>
+        <button data-zoom="monat">Monat</button>
+      </div>
+      <div class="spacer"></div>
+      <button class="ghostbtn" id="filterBtn">Filter</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="view on" id="viewGantt">
+      <div class="legend">
+        <span><i style="background:var(--s-offen)"></i>Offen</span>
+        <span><i style="background:var(--s-laeuft)"></i>Läuft</span>
+        <span><i style="background:var(--s-fertig)"></i>Fertig</span>
+        <span><i style="background:var(--s-blockiert)"></i>Blockiert</span>
+        <span><i style="background:transparent;border:1px solid var(--muted);transform:rotate(45deg)"></i>Meilenstein</span>
+      </div>
+      <div id="ganttScroll"><div class="gantt-inner" id="ganttInner"></div></div>
+    </section>
+    <section class="view" id="viewList">
+      <div id="listScroll"></div>
+    </section>
+  </main>
+
+  <nav class="bottom">
+    <div class="navseg" id="navSeg">
+      <button data-view="gantt" class="on">📊 Balkenplan</button>
+      <button data-view="list">📋 Liste</button>
+    </div>
+    <button class="fab" id="fabAdd">+</button>
+  </nav>
+
+  <!-- Edit / Add sheet -->
+  <div class="overlay" id="editOverlay">
+    <div class="sheet">
+      <div class="sheet-grip"></div>
+      <div class="sheet-head">
+        <h2 id="editTitle">Neue Aufgabe</h2>
+        <button class="iconbtn" id="editClose">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <label>Bezeichnung</label>
+          <input type="text" id="fName" placeholder="z. B. Elektro Rohinstallation" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Gewerk</label>
+          <div class="chips" id="fGewerk"></div>
+        </div>
+        <div class="switch" style="margin-bottom:14px">
+          <label>Meilenstein (Termin ohne Dauer)</label>
+          <button class="toggle" id="fMilestone"></button>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Start</label><input type="date" id="fStart"></div>
+          <div class="field" id="fEndWrap"><label>Ende</label><input type="date" id="fEnd"></div>
+        </div>
+        <div class="field" id="fDurWrap">
+          <label>Dauer (Kalendertage)</label>
+          <input type="number" id="fDur" min="1" step="1">
+          <div class="hint" id="durHint"></div>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <div class="chips statuschips" id="fStatus"></div>
+        </div>
+        <div class="field" id="fProgWrap">
+          <label>Fortschritt</label>
+          <div class="rangerow">
+            <input type="range" id="fProg" min="0" max="100" step="5" value="0">
+            <div class="pv" id="fProgV">0 %</div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Hängt ab von (Vorgänger)</label>
+          <div class="depbox" id="fDeps"></div>
+        </div>
+        <div class="field">
+          <label>Notiz</label>
+          <textarea id="fNote" placeholder="optional"></textarea>
+        </div>
+        <div class="btnrow">
+          <button class="btn danger" id="fDelete" style="display:none">Löschen</button>
+          <button class="btn primary" id="fSave">Speichern</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filter sheet -->
+  <div class="overlay" id="filterOverlay">
+    <div class="sheet">
+      <div class="sheet-grip"></div>
+      <div class="sheet-head"><h2>Filter</h2><button class="iconbtn" id="filterClose">✕</button></div>
+      <div class="sheet-body">
+        <div class="field">
+          <label>Suche</label>
+          <input type="text" id="fltSearch" placeholder="Bezeichnung suchen…" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <div class="chips statuschips" id="fltStatus"></div>
+        </div>
+        <div class="field">
+          <label>Gewerk</label>
+          <div class="chips" id="fltGewerk"></div>
+        </div>
+        <div class="btnrow">
+          <button class="btn ghost" id="fltReset">Zurücksetzen</button>
+          <button class="btn primary" id="fltApply">Anwenden</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Menu sheet -->
+  <div class="overlay" id="menuOverlay">
+    <div class="sheet">
+      <div class="sheet-grip"></div>
+      <div class="sheet-head"><h2>Menü</h2><button class="iconbtn" id="menuClose">✕</button></div>
+      <div class="sheet-body">
+        <div class="field">
+          <label>Projektname</label>
+          <input type="text" id="mProjName" autocomplete="off">
+        </div>
+        <div class="menu-item" id="miExport"><span class="mi">⬇️</span><div>Plan exportieren<small>Als Datei sichern (Backup)</small></div></div>
+        <div class="menu-item" id="miImport"><span class="mi">⬆️</span><div>Plan importieren<small>Aus Datei laden</small></div></div>
+        <div class="menu-item" id="miTemplate"><span class="mi">🧱</span><div>Vorlage laden<small>Typische Renovierungs-Gewerke</small></div></div>
+        <div class="menu-item danger" id="miClear"><span class="mi">🗑️</span><div>Alles löschen<small>Plan komplett leeren</small></div></div>
+      </div>
+    </div>
+  </div>
+  <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+
+<script>
+"use strict";
+/* ============================ Data layer ============================ */
+const STORE_KEY = "bauzeitenplan_v1";
+const GEWERKE = [
+  {n:"Planung & Genehmigung", c:"#64748b"},
+  {n:"Abriss / Entkernung",   c:"#b45309"},
+  {n:"Rohbau / Statik",       c:"#78716c"},
+  {n:"Fenster & Türen",       c:"#0891b2"},
+  {n:"Elektro",               c:"#ca8a04"},
+  {n:"Sanitär",               c:"#0284c7"},
+  {n:"Heizung / Lüftung",     c:"#dc2626"},
+  {n:"Dämmung",               c:"#16a34a"},
+  {n:"Trockenbau",            c:"#9333ea"},
+  {n:"Estrich",               c:"#57534e"},
+  {n:"Fliesen",               c:"#0d9488"},
+  {n:"Maler / Tapezieren",    c:"#db2777"},
+  {n:"Bodenbelag",            c:"#a16207"},
+  {n:"Endmontage / Übergabe", c:"#059669"},
+  {n:"Sonstiges",             c:"#6b7280"},
+];
+const STATUS = {
+  offen:    {label:"Offen",     color:"var(--s-offen)",     raw:"#94a3b8"},
+  laeuft:   {label:"Läuft",     color:"var(--s-laeuft)",    raw:"#2563eb"},
+  fertig:   {label:"Fertig",    color:"var(--s-fertig)",    raw:"#16a34a"},
+  blockiert:{label:"Blockiert", color:"var(--s-blockiert)", raw:"#dc2626"},
+};
+const gewColor = n => (GEWERKE.find(g=>g.n===n)||GEWERKE[GEWERKE.length-1]).c;
+
+let state;   // initialised at the very bottom, after all declarations exist
+
+function seedState(withTemplate){
+  const st = {project:{name:"Renovierung Haus"}, tasks:[], zoom:"woche", view:"gantt",
+              filter:{search:"",status:[],gewerk:[]}};
+  if(withTemplate) st.tasks = templateTasks();
+  return st;
+}
+
+/* ---- date utils (UTC-noon to avoid TZ/DST drift) ---- */
+const MS = 86400000;
+function pd(s){const [y,m,d]=s.split("-").map(Number);return new Date(Date.UTC(y,m-1,d,12));}
+function iso(dt){return dt.toISOString().slice(0,10);}
+function addDays(s,n){const dt=pd(s);dt.setUTCDate(dt.getUTCDate()+n);return iso(dt);}
+function diffDays(a,b){return Math.round((pd(b)-pd(a))/MS);}
+function todayISO(){const n=new Date();return iso(new Date(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),12)));}
+function dow(s){return (pd(s).getUTCDay()+6)%7;}            // 0=Mon … 6=Sun
+function isWeekend(s){return dow(s)>=5;}
+function mondayOf(s){return addDays(s,-dow(s));}
+function skipWeekend(s){let d=s;while(isWeekend(d))d=addDays(d,1);return d;}
+const MONTHS=["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+const WD=["Mo","Di","Mi","Do","Fr","Sa","So"];
+function isoWeek(s){const dt=pd(s);const d=(dt.getUTCDay()+6)%7;dt.setUTCDate(dt.getUTCDate()-d+3);
+  const ft=new Date(Date.UTC(dt.getUTCFullYear(),0,4));return 1+Math.round((dt-ft)/MS/7);}
+function fmtNice(s){const dt=pd(s);return `${String(dt.getUTCDate()).padStart(2,"0")}.${String(dt.getUTCMonth()+1).padStart(2,"0")}.${dt.getUTCFullYear()}`;}
+
+function templateTasks(){
+  const spec=[
+    ["Planung & Genehmigung","Planung & Genehmigung",14],
+    ["Entkernung / Abriss","Abriss / Entkernung",5],
+    ["Rohbau / Durchbrüche / Statik","Rohbau / Statik",8],
+    ["Fenster & Außentüren","Fenster & Türen",3],
+    ["Elektro Rohinstallation","Elektro",6],
+    ["Sanitär Rohinstallation","Sanitär",5],
+    ["Heizung / Lüftung","Heizung / Lüftung",5],
+    ["Dämmung","Dämmung",3],
+    ["Trockenbau","Trockenbau",8],
+    ["Estrich inkl. Trocknung","Estrich",7],
+    ["Fliesenarbeiten","Fliesen",6],
+    ["Innentüren","Fenster & Türen",2],
+    ["Malerarbeiten","Maler / Tapezieren",6],
+    ["Bodenbelag","Bodenbelag",4],
+    ["Elektro Endmontage","Elektro",3],
+    ["Sanitär Endmontage","Sanitär",3],
+    ["Endreinigung","Sonstiges",2],
+    ["Abnahme / Übergabe","Endmontage / Übergabe",0],
+  ];
+  let cur = skipWeekend(mondayOf(addDays(todayISO(),7)));
+  const out=[]; let prev=null;
+  spec.forEach((sp,i)=>{
+    const [name,gew,dur]=sp;
+    const start=skipWeekend(cur);
+    const ms = dur===0;
+    const end = ms ? start : addDays(start, Math.max(0,dur-1));
+    const t={id:uid(),name,gewerk:gew,start,end,milestone:ms,
+             status:i===0?"laeuft":"offen",progress:i===0?20:0,
+             deps:prev?[prev]:[],note:""};
+    out.push(t); prev=t.id;
+    cur = skipWeekend(addDays(end,1));
+  });
+  return out;
+}
+function uid(){return "t"+Math.random().toString(36).slice(2,9)+(seedCounter++);}
+let seedCounter=0;
+
+function load(){try{const r=localStorage.getItem(STORE_KEY);if(!r)return null;
+  const o=JSON.parse(r);if(!o||!Array.isArray(o.tasks))return null;
+  o.filter=o.filter||{search:"",status:[],gewerk:[]};o.zoom=o.zoom||"woche";o.view=o.view||"gantt";
+  o.project=o.project||{name:"Renovierung"};return o;}catch(e){return null;}}
+function save(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}}
+
+/* ============================ Derived ============================ */
+function visibleTasks(){
+  const f=state.filter;
+  return state.tasks.filter(t=>{
+    if(f.search && !t.name.toLowerCase().includes(f.search.toLowerCase())) return false;
+    if(f.status.length && !f.status.includes(t.status)) return false;
+    if(f.gewerk.length && !f.gewerk.includes(t.gewerk)) return false;
+    return true;
+  });
+}
+function sortedTasks(list){
+  return list.slice().sort((a,b)=> a.start<b.start?-1 : a.start>b.start?1 : (a.end<b.end?-1:1));
+}
+function overallProgress(){
+  let num=0,den=0;
+  state.tasks.forEach(t=>{ if(t.milestone){den+=1;num+=(t.status==="fertig"?1:0);return;}
+    const d=Math.max(1,diffDays(t.start,t.end)+1); den+=d; num+=d*(t.progress/100);});
+  return den? Math.round(num/den*100):0;
+}
+function dateRange(){
+  const ts=state.tasks; const all=[todayISO()];
+  ts.forEach(t=>{all.push(t.start,t.end);});
+  let min=all[0],max=all[0];
+  all.forEach(d=>{if(d<min)min=d;if(d>max)max=d;});
+  const start=mondayOf(min);
+  let end=max; const pad=(6-dow(end)); end=addDays(end,pad+7); // to end-of-week + 1wk
+  return {start,end,days:diffDays(start,end)+1};
+}
+const ZOOM_DW={tag:30,woche:13,monat:5};
+
+/* ============================ Rendering ============================ */
+const $=s=>document.querySelector(s);
+const ganttInner=$("#ganttInner"), ganttScroll=$("#ganttScroll"), listScroll=$("#listScroll");
+
+function render(){
+  $("#projTitle").childNodes[0].nodeValue = state.project.name+" ";
+  const op=overallProgress();
+  $("#overallBar").style.width=op+"%";
+  $("#overallPct").textContent=op+" % fertig";
+  const r=dateRange();
+  $("#projSub").textContent = state.tasks.length
+     ? `${fmtNice(r.start)} – ${fmtNice(addDays(r.end,-7))} · ${state.tasks.length} Vorgänge`
+     : "Noch keine Vorgänge";
+  // zoom seg
+  document.querySelectorAll("#zoomSeg button").forEach(b=>b.classList.toggle("on",b.dataset.zoom===state.zoom));
+  document.querySelectorAll("#navSeg button").forEach(b=>b.classList.toggle("on",b.dataset.view===state.view));
+  $("#viewGantt").classList.toggle("on",state.view==="gantt");
+  $("#viewList").classList.toggle("on",state.view==="list");
+  $("#filterBtn").style.opacity = (state.filter.search||state.filter.status.length||state.filter.gewerk.length)?"1":".6";
+  $("#filterBtn").textContent = (state.filter.status.length||state.filter.gewerk.length||state.filter.search)?"Filter ●":"Filter";
+  if(state.view==="gantt") renderGantt(r); else renderList();
+  save();
+}
+
+function renderGantt(r){
+  const dw=ZOOM_DW[state.zoom];
+  const tasks=sortedTasks(visibleTasks());
+  const tlWidth=r.days*dw;
+  if(!tasks.length){
+    ganttInner.innerHTML=`<div class="empty"><b>Kein Vorgang sichtbar</b>
+      <div>Tippe unten auf <b>+</b> für einen neuen Vorgang${state.tasks.length?" oder passe den Filter an":", oder lade im Menü (⋯) die Vorlage"}.</div></div>`;
+    return;
+  }
+  const x = d => diffDays(r.start,d)*dw;
+  // weekend + grid background as repeating gradient on each timeline cell
+  const weMonOff = 0; // range starts on Monday
+  const zebra = `repeating-linear-gradient(90deg,var(--grid) 0,var(--grid) 1px,transparent 1px,transparent ${dw}px)`;
+  let weekendBg = "";
+  if(state.zoom!=="monat"){
+    weekendBg = `,repeating-linear-gradient(90deg,transparent 0,transparent ${5*dw}px,var(--weekend) ${5*dw}px,var(--weekend) ${7*dw}px)`;
+  }
+  const tlStyle = `width:${tlWidth}px;background-image:${zebra}${weekendBg};background-position:0 0`;
+
+  // ---- header axis ----
+  let months="";
+  {
+    let cur=r.start;
+    while(cur<=r.end){
+      const d=pd(cur); const y=d.getUTCFullYear(),m=d.getUTCMonth();
+      const monthEnd=iso(new Date(Date.UTC(y,m+1,0,12)));
+      const segEnd = monthEnd<r.end?monthEnd:r.end;
+      const left=x(cur), w=(diffDays(cur,segEnd)+1)*dw;
+      months+=`<div class="ax-month" style="left:${left}px;width:${w}px">${MONTHS[m]} ${y}</div>`;
+      cur=addDays(monthEnd,1);
+    }
+  }
+  let ticks="";
+  if(dw>=20){ // day ticks
+    for(let i=0;i<r.days;i++){const d=addDays(r.start,i);const we=isWeekend(d);
+      ticks+=`<div class="ax-tick${we?" we":""}" style="left:${x(d)}px;width:${dw}px">
+        <em>${WD[dow(d)]}</em><b>${pd(d).getUTCDate()}</b></div>`;}
+  } else if(dw>=9){ // week ticks (KW) at each Monday
+    for(let i=0;i<r.days;i+=7){const d=addDays(r.start,i);
+      ticks+=`<div class="ax-tick" style="left:${x(d)}px;width:${7*dw}px;border-left:1px solid var(--line)">
+        <b>KW ${isoWeek(d)}</b></div>`;}
+  }
+  const headHtml=`<div class="grow ghead">
+      <div class="namecol"><div class="corner-t">GEWERK / VORGANG</div></div>
+      <div class="axis" style="width:${tlWidth}px;height:var(--head-h)">${months}${ticks}</div>
+    </div>`;
+
+  // ---- rows ----
+  let rows="";
+  const idRow={};
+  tasks.forEach((t,i)=>{ idRow[t.id]=i;
+    const col=gewColor(t.gewerk);
+    const sd=STATUS[t.status];
+    const left=x(t.start);
+    let barHtml;
+    if(t.milestone){
+      barHtml=`<div class="ms" data-id="${t.id}" style="left:${left+dw/2}px;--bc:${col}"></div>
+               <div class="ms-label" style="left:${left+dw/2+12}px">${esc(t.name)}</div>`;
+    }else{
+      const w=Math.max(dw*0.6,(diffDays(t.start,t.end)+1)*dw);
+      const showLbl = w>64;
+      barHtml=`<div class="bar ${t.status==="blockiert"?"blocked":""} ${t.status==="fertig"?"done":""}"
+          data-id="${t.id}"
+          style="left:${left}px;width:${w}px;--bc:${col};--bg-bar:${rgba(col,.16)};--fill:${rgba(col,.8)}">
+          <i class="fill" style="width:${t.progress}%"></i>
+          ${showLbl?`<span class="blabel">${t.status==="fertig"?"✓ ":""}${esc(t.name)}</span>
+                     <span class="bpct">${t.progress}%</span>`:""}
+        </div>`;
+    }
+    rows+=`<div class="grow">
+        <div class="namecol" data-id="${t.id}">
+          <div class="nm"><i class="dot" style="background:${sd.raw}"></i><span>${esc(t.name)}</span></div>
+          <div class="nsub">${t.milestone?"◆ "+fmtNice(t.start):fmtNice(t.start)+" – "+fmtNice(t.end)}</div>
+        </div>
+        <div class="tl" style="${tlStyle}">${barHtml}</div>
+      </div>`;
+  });
+
+  // today line
+  const today=todayISO();
+  const todayX = (today>=r.start && today<=r.end) ? x(today)+dw/2 : -9999;
+  const rowsH = tasks.length*48;
+  const todayHtml = todayX>=0
+    ? `<div id="todayLine" style="left:${ZOOM_DW[state.zoom]?'':''}calc(var(--name-w) + ${todayX}px);height:${rowsH}px"></div>` : "";
+
+  // dependency arrows
+  let paths="";
+  tasks.forEach(t=>{
+    (t.deps||[]).forEach(pid=>{
+      if(!(pid in idRow)) return;
+      const p=state.tasks.find(z=>z.id===pid); if(!p) return;
+      const r1=idRow[pid], r2=idRow[t.id];
+      const x1=x(p.end)+dw, y1=r1*48+24;
+      const x2=x(t.start), y2=r2*48+24;
+      const mx=Math.max(x1+8,(x1+x2)/2);
+      paths+=`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2-6},${y2}"
+        fill="none" stroke="var(--muted-2)" stroke-width="1.4" opacity="${state.zoom==='monat'?0.35:0.55}"/>
+        <polygon points="${x2-6},${y2-3} ${x2},${y2} ${x2-6},${y2+3}" fill="var(--muted-2)" opacity="${state.zoom==='monat'?0.35:0.55}"/>`;
+    });
+  });
+  const depSvg = paths?`<svg id="depSvg" width="${tlWidth}" height="${rowsH}" style="top:var(--head-h)">${paths}</svg>`:"";
+
+  ganttInner.innerHTML = headHtml + rows + todayHtml + depSvg;
+
+  // initial scroll to today (once per render keep position if user scrolled)
+  if(!ganttScroll.dataset.scrolled && todayX>=0){
+    ganttScroll.scrollLeft = Math.max(0, todayX - ganttScroll.clientWidth*0.35);
+    ganttScroll.dataset.scrolled="1";
+  }
+}
+
+function renderList(){
+  const tasks=sortedTasks(visibleTasks());
+  if(!tasks.length){
+    listScroll.innerHTML=`<div class="empty" style="position:static;padding:60px 20px"><b>Keine Vorgänge</b>
+      <div>Tippe unten auf <b>+</b>${state.tasks.length?" oder ändere den Filter":" oder lade die Vorlage im Menü"}.</div></div>`;
+    return;
+  }
+  let html="", lastMonth="";
+  tasks.forEach(t=>{
+    const mk = pd(t.start).getUTCFullYear()+"-"+pd(t.start).getUTCMonth();
+    const ml = MONTHS[pd(t.start).getUTCMonth()]+" "+pd(t.start).getUTCFullYear();
+    if(mk!==lastMonth){ html+=`<div class="group-h">${ml}</div>`; lastMonth=mk; }
+    const col=gewColor(t.gewerk), sd=STATUS[t.status];
+    const dur=t.milestone?0:diffDays(t.start,t.end)+1;
+    const depNames=(t.deps||[]).map(id=>{const p=state.tasks.find(z=>z.id===id);return p?p.name:null;}).filter(Boolean);
+    html+=`<div class="card" data-id="${t.id}" style="--bc:${col};--fill:${rgba(col,.85)}">
+      <div class="card-top">
+        <div class="cname">${t.milestone?"◆ ":""}${esc(t.name)}</div>
+        <span class="gew">${esc(t.gewerk)}</span>
+      </div>
+      <div class="card-meta">
+        <span><b>${fmtNice(t.start)}</b>${t.milestone?"":" – <b>"+fmtNice(t.end)+"</b>"}</span>
+        ${t.milestone?'<span>Meilenstein</span>':`<span>${dur} Tag${dur===1?"":"e"}</span>`}
+        <span class="badge" style="color:#fff;background:${sd.raw}">${sd.label}</span>
+      </div>
+      ${t.milestone?"":`<div class="pbar"><i style="width:${t.progress}%"></i></div>`}
+      ${depNames.length?`<div class="deps">↳ nach: ${depNames.map(esc).join(", ")}</div>`:""}
+      ${t.note?`<div class="deps">📝 ${esc(t.note)}</div>`:""}
+    </div>`;
+  });
+  listScroll.innerHTML=html;
+}
+
+function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function rgba(hex,a){const h=hex.replace("#","");const n=parseInt(h,16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;}
+
+/* ============================ Editor ============================ */
+let editing=null; // task id or null(new)
+let formState=null;
+
+function openEditor(id){
+  editing=id;
+  const t = id ? state.tasks.find(x=>x.id===id)
+              : {id:null,name:"",gewerk:"Sonstiges",start:skipWeekend(todayISO()),
+                 end:skipWeekend(addDays(todayISO(),2)),milestone:false,status:"offen",progress:0,deps:[],note:""};
+  formState = JSON.parse(JSON.stringify(t));
+  $("#editTitle").textContent = id ? "Vorgang bearbeiten" : "Neue Aufgabe";
+  $("#fDelete").style.display = id ? "block" : "none";
+  $("#fName").value = t.name;
+  $("#fStart").value = t.start;
+  $("#fEnd").value = t.end;
+  $("#fDur").value = Math.max(1,diffDays(t.start,t.end)+1);
+  $("#fNote").value = t.note||"";
+  $("#fProg").value = t.progress; $("#fProgV").textContent=t.progress+" %";
+  setMilestone(t.milestone);
+  renderGewerkChips(); renderStatusChips(); renderDepBox();
+  updateDurHint();
+  $("#editOverlay").classList.add("on");
+}
+function closeEditor(){$("#editOverlay").classList.remove("on");editing=null;formState=null;}
+
+function setMilestone(on){
+  formState.milestone=on;
+  $("#fMilestone").classList.toggle("on",on);
+  $("#fEndWrap").style.display = on?"none":"block";
+  $("#fDurWrap").style.display = on?"none":"block";
+  $("#fProgWrap").style.display = on?"none":"block";
+}
+function renderGewerkChips(){
+  $("#fGewerk").innerHTML = GEWERKE.map(g=>
+    `<button class="chip ${g.n===formState.gewerk?"on":""}" data-g="${esc(g.n)}">
+       <i class="cd" style="background:${g.c}"></i>${esc(g.n)}</button>`).join("");
+}
+function renderStatusChips(){
+  $("#fStatus").innerHTML = Object.entries(STATUS).map(([k,v])=>
+    `<button class="chip ${k===formState.status?"on":""}" data-s="${k}" style="${k===formState.status?`color:${v.raw};border-color:${v.raw}`:""}">
+       <i class="cd" style="background:${v.raw}"></i>${v.label}</button>`).join("");
+}
+function renderDepBox(){
+  const others=sortedTasks(state.tasks.filter(x=>x.id!==editing));
+  if(!others.length){$("#fDeps").innerHTML=`<div style="padding:10px;color:var(--muted);font-size:13px">Noch keine anderen Vorgänge.</div>`;return;}
+  $("#fDeps").innerHTML = others.map(o=>
+    `<label class="depitem"><input type="checkbox" data-dep="${o.id}" ${formState.deps.includes(o.id)?"checked":""}>
+       <i class="dd" style="background:${gewColor(o.gewerk)}"></i>${esc(o.name)}</label>`).join("");
+}
+function updateDurHint(){
+  if(formState.milestone){return;}
+  const s=$("#fStart").value,e=$("#fEnd").value;
+  if(s&&e&&e>=s){const d=diffDays(s,e)+1;$("#durHint").textContent=`${fmtNice(s)} → ${fmtNice(e)} · ${d} Kalendertage`;}
+  else $("#durHint").textContent="";
+}
+function saveTask(){
+  const name=$("#fName").value.trim();
+  if(!name){flash($("#fName"));return;}
+  let start=$("#fStart").value, end=$("#fEnd").value;
+  if(!start){flash($("#fStart"));return;}
+  if(formState.milestone){end=start;}
+  if(!end||end<start){end=start;}
+  const t={
+    id: editing || uid(),
+    name, gewerk: formState.gewerk, start, end,
+    milestone: formState.milestone,
+    status: formState.status,
+    progress: formState.milestone?(formState.status==="fertig"?100:0):parseInt($("#fProg").value,10),
+    deps: formState.deps.slice(),
+    note: $("#fNote").value.trim(),
+  };
+  if(t.status==="fertig"&&!t.milestone)t.progress=100;
+  if(editing){const i=state.tasks.findIndex(x=>x.id===editing);state.tasks[i]=t;}
+  else state.tasks.push(t);
+  closeEditor(); render();
+}
+function deleteTask(){
+  if(!editing)return;
+  if(!confirm("Diesen Vorgang löschen?"))return;
+  state.tasks=state.tasks.filter(x=>x.id!==editing);
+  // clean deps referencing it
+  state.tasks.forEach(x=>x.deps=(x.deps||[]).filter(d=>d!==editing));
+  closeEditor(); render();
+}
+function flash(el){el.style.borderColor="var(--s-blockiert)";setTimeout(()=>el.style.borderColor="",900);el.focus();}
+
+/* ============================ Filter ============================ */
+function openFilter(){
+  $("#fltSearch").value=state.filter.search;
+  $("#fltStatus").innerHTML=Object.entries(STATUS).map(([k,v])=>
+    `<button class="chip ${state.filter.status.includes(k)?"on":""}" data-s="${k}" style="${state.filter.status.includes(k)?`color:${v.raw};border-color:${v.raw}`:""}">
+      <i class="cd" style="background:${v.raw}"></i>${v.label}</button>`).join("");
+  $("#fltGewerk").innerHTML=GEWERKE.map(g=>
+    `<button class="chip ${state.filter.gewerk.includes(g.n)?"on":""}" data-g="${esc(g.n)}">
+      <i class="cd" style="background:${g.c}"></i>${esc(g.n)}</button>`).join("");
+  $("#filterOverlay").classList.add("on");
+}
+
+/* ============================ Menu / IO ============================ */
+function openMenu(){$("#mProjName").value=state.project.name;$("#menuOverlay").classList.add("on");}
+function exportPlan(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);const a=document.createElement("a");
+  a.href=url;a.download=(state.project.name||"bauzeitenplan").replace(/[^\w-]+/g,"_")+".json";
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+}
+function importPlan(file){
+  const rd=new FileReader();
+  rd.onload=()=>{try{const o=JSON.parse(rd.result);
+    if(!o||!Array.isArray(o.tasks))throw 0;
+    state=o;state.filter=state.filter||{search:"",status:[],gewerk:[]};
+    state.zoom=state.zoom||"woche";state.view=state.view||"gantt";state.project=state.project||{name:"Renovierung"};
+    ganttScroll.dataset.scrolled="";closeAll();render();
+  }catch(e){alert("Datei konnte nicht gelesen werden.");}};
+  rd.readAsText(file);
+}
+function closeAll(){document.querySelectorAll(".overlay").forEach(o=>o.classList.remove("on"));}
+
+/* ============================ Events ============================ */
+// view switch
+$("#navSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  state.view=b.dataset.view;render();});
+// zoom
+$("#zoomSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  state.zoom=b.dataset.zoom;ganttScroll.dataset.scrolled="";render();});
+// today
+$("#btnToday").addEventListener("click",()=>{state.view="gantt";ganttScroll.dataset.scrolled="";render();});
+// add
+$("#fabAdd").addEventListener("click",()=>openEditor(null));
+// open editor from gantt/list
+ganttInner.addEventListener("click",e=>{const el=e.target.closest("[data-id]");if(el)openEditor(el.dataset.id);});
+listScroll.addEventListener("click",e=>{const el=e.target.closest("[data-id]");if(el)openEditor(el.dataset.id);});
+// editor controls
+$("#editClose").addEventListener("click",closeEditor);
+$("#fSave").addEventListener("click",saveTask);
+$("#fDelete").addEventListener("click",deleteTask);
+$("#fMilestone").addEventListener("click",()=>setMilestone(!formState.milestone));
+$("#fGewerk").addEventListener("click",e=>{const b=e.target.closest("[data-g]");if(!b)return;
+  formState.gewerk=b.dataset.g;renderGewerkChips();});
+$("#fStatus").addEventListener("click",e=>{const b=e.target.closest("[data-s]");if(!b)return;
+  formState.status=b.dataset.s;
+  if(b.dataset.s==="fertig"){$("#fProg").value=100;$("#fProgV").textContent="100 %";}
+  renderStatusChips();});
+$("#fDeps").addEventListener("change",e=>{const c=e.target.closest("[data-dep]");if(!c)return;
+  const id=c.dataset.dep;if(c.checked){if(!formState.deps.includes(id))formState.deps.push(id);}
+  else formState.deps=formState.deps.filter(d=>d!==id);});
+$("#fProg").addEventListener("input",e=>{$("#fProgV").textContent=e.target.value+" %";});
+$("#fStart").addEventListener("change",e=>{ // keep duration: shift end
+  const old=formState.start,ns=e.target.value;
+  if(!formState.milestone&&old&&$("#fEnd").value){const d=diffDays(old,$("#fEnd").value);
+    if(d>=0)$("#fEnd").value=addDays(ns,d);}
+  formState.start=ns;updateDurHint();});
+$("#fEnd").addEventListener("change",e=>{formState.end=e.target.value;
+  if($("#fStart").value&&e.target.value>=$("#fStart").value){$("#fDur").value=diffDays($("#fStart").value,e.target.value)+1;}
+  updateDurHint();});
+$("#fDur").addEventListener("change",e=>{let d=parseInt(e.target.value,10);if(!d||d<1)d=1;
+  e.target.value=d;if($("#fStart").value){$("#fEnd").value=addDays($("#fStart").value,d-1);formState.end=$("#fEnd").value;}
+  updateDurHint();});
+// filter
+$("#filterBtn").addEventListener("click",openFilter);
+$("#filterClose").addEventListener("click",()=>$("#filterOverlay").classList.remove("on"));
+$("#fltStatus").addEventListener("click",e=>{const b=e.target.closest("[data-s]");if(!b)return;b.classList.toggle("on");
+  const v=STATUS[b.dataset.s].raw;b.style.color=b.classList.contains("on")?v:"";b.style.borderColor=b.classList.contains("on")?v:"";});
+$("#fltGewerk").addEventListener("click",e=>{const b=e.target.closest("[data-g]");if(!b)return;b.classList.toggle("on");});
+$("#fltApply").addEventListener("click",()=>{
+  state.filter.search=$("#fltSearch").value.trim();
+  state.filter.status=[...$("#fltStatus").querySelectorAll(".chip.on")].map(b=>b.dataset.s);
+  state.filter.gewerk=[...$("#fltGewerk").querySelectorAll(".chip.on")].map(b=>b.dataset.g);
+  $("#filterOverlay").classList.remove("on");render();});
+$("#fltReset").addEventListener("click",()=>{state.filter={search:"",status:[],gewerk:[]};
+  $("#filterOverlay").classList.remove("on");render();});
+// menu
+$("#btnMenu").addEventListener("click",openMenu);
+$("#menuClose").addEventListener("click",()=>$("#menuOverlay").classList.remove("on"));
+$("#mProjName").addEventListener("input",e=>{state.project.name=e.target.value||"Bauzeitenplan";
+  $("#projTitle").childNodes[0].nodeValue=state.project.name+" ";save();});
+$("#miExport").addEventListener("click",exportPlan);
+$("#miImport").addEventListener("click",()=>$("#importFile").click());
+$("#importFile").addEventListener("change",e=>{if(e.target.files[0])importPlan(e.target.files[0]);e.target.value="";});
+$("#miTemplate").addEventListener("click",()=>{
+  if(state.tasks.length && !confirm("Vorlage laden? Bestehende Vorgänge bleiben erhalten und die Vorlage wird ergänzt."))return;
+  state.tasks=state.tasks.concat(templateTasks());ganttScroll.dataset.scrolled="";
+  $("#menuOverlay").classList.remove("on");render();});
+$("#miClear").addEventListener("click",()=>{
+  if(!confirm("Wirklich ALLE Vorgänge löschen? Das kann nicht rückgängig gemacht werden."))return;
+  state.tasks=[];$("#menuOverlay").classList.remove("on");render();});
+// tap backdrop to close
+document.querySelectorAll(".overlay").forEach(o=>o.addEventListener("click",e=>{if(e.target===o)o.classList.remove("on");}));
+
+/* ============================ Go ============================ */
+state = load() || seedState(true);
+render();
+</script>
+</body>
+</html>
